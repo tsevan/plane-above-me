@@ -1,3 +1,5 @@
+import { airports } from './airports.ts';
+
 export interface Point {
 	lat: number;
 	lon: number;
@@ -10,6 +12,11 @@ export interface Aircraft {
 	category?: string;
 	dbFlags?: number;
 	alt_baro?: number | 'ground';
+	/** Ground speed in knots. */
+	gs?: number;
+	/** Vertical speed in feet per minute, from the barometer or from GPS. */
+	baro_rate?: number;
+	geom_rate?: number;
 	lat?: number;
 	lon?: number;
 	seen_pos?: number;
@@ -35,6 +42,11 @@ const AIRLINE_CALLSIGN = /^[A-Z]{3}\d[A-Z0-9]*$/;
 // Light aircraft, helicopters, gliders/balloons/drones and ground vehicles.
 const NON_AIRLINER_CATEGORY = /^(A1|A7|B[1-7]|C[1-7])$/;
 
+// Near an airport, a plane slower than this that is not climbing or descending is on the runway.
+const AIRPORT_RADIUS_KM = 5;
+const MIN_LEVEL_SPEED_KNOTS = 180;
+const MIN_VERTICAL_RATE = 250;
+
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 
 export function distanceKm(from: Point, to: Point): number {
@@ -53,6 +65,26 @@ export function compassDirection(from: Point, to: Point): string {
 	const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
 	const degrees = (Math.atan2(y, x) * 180) / Math.PI + 360;
 	return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(degrees / 45) % 8];
+}
+
+const altitudeInMetres = (feet: number) => Math.round((feet * FEET_TO_METRES) / 10) * 10;
+
+/**
+ * During take-off and landing planes report being airborne while still rolling on the runway, so "ground" is not enough.
+ * Altitude alone does not tell either: it is above sea level and not corrected for air pressure.
+ */
+function isInAir({ alt_baro, gs, baro_rate, geom_rate }: Aircraft, position: Point): boolean {
+	if (typeof alt_baro !== 'number' || altitudeInMetres(alt_baro) <= 0) return false;
+	const verticalRate = Math.abs(baro_rate ?? geom_rate ?? 0);
+	if (gs === undefined || gs >= MIN_LEVEL_SPEED_KNOTS || verticalRate >= MIN_VERTICAL_RATE) return true;
+	return !isAtAirport(position);
+}
+
+function isAtAirport(position: Point): boolean {
+	for (const [lat, lon] of airports.values()) {
+		if (distanceKm({ lat, lon }, position) <= AIRPORT_RADIUS_KM) return true;
+	}
+	return false;
 }
 
 export function findNearestPlane(aircraft: Aircraft[], point: Point, radiusKm: number): NearestPlane | null {
@@ -74,13 +106,13 @@ export function findNearestPlane(aircraft: Aircraft[], point: Point, radiusKm: n
 
 		const position = { lat: plane.lat, lon: plane.lon };
 		const distance = distanceKm(point, position);
-		if (distance > radiusKm || (nearest && distance >= nearest.distanceKm)) continue;
+		if (distance > radiusKm || (nearest && distance >= nearest.distanceKm) || !isInAir(plane, position)) continue;
 
 		nearest = {
 			callsign,
 			position,
 			type: plane.t,
-			altitudeM: Math.max(0, Math.round((plane.alt_baro * FEET_TO_METRES) / 10) * 10),
+			altitudeM: altitudeInMetres(plane.alt_baro),
 			distanceKm: distance,
 			direction: compassDirection(point, position),
 		};

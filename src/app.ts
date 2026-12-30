@@ -1,4 +1,4 @@
-import airportData from './airports.json' with { type: 'json' };
+import { airports } from './airports.ts';
 import { fetchAircraft, fetchFlightInfo } from './api.ts';
 import { findNearestPlane, formatDistance, type Point } from './planes.ts';
 import { localTime } from './time.ts';
@@ -18,8 +18,6 @@ const RADIUS_KM = 50;
 const FRESH_MS = 2 * 60 * 1000;
 /** How old a result may be when it is shown because refreshing failed. */
 const MAX_STALE_MS = 5 * 60 * 1000;
-
-const airports = new Map(Object.entries(airportData as unknown as Record<string, [number, number]>));
 
 function frames(texts: string[]): AppResponse {
 	return { status: 200, body: { frames: texts.map((text) => ({ icon: ICON, text })) } };

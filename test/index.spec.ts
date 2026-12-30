@@ -21,6 +21,8 @@ describe('findNearestPlane', () => {
 
 	it.each<[string, Partial<Aircraft>]>([
 		['on the ground', { alt_baro: 'ground' }],
+		['at zero altitude', { alt_baro: 0, gs: 150, baro_rate: 1500 }],
+		['rolling on the runway', { ...POZ, alt_baro: 300, gs: 140, baro_rate: 0 }],
 		['private', { flight: 'SPNWE' }],
 		['without a callsign', { flight: undefined }],
 		['light', { category: 'A1' }],
@@ -30,6 +32,15 @@ describe('findNearestPlane', () => {
 		['out of range', { lat: 53 }],
 	])('ignores planes %s', (_name, override) => {
 		expect(findNearestPlane([{ ...klm, ...override }], POZ, 50)).toBeNull();
+	});
+
+	it.each<[string, Partial<Aircraft>]>([
+		['taking off', { ...POZ, alt_baro: 400, gs: 150, baro_rate: 1500 }],
+		['landing', { ...POZ, alt_baro: 400, gs: 130, baro_rate: undefined, geom_rate: -700 }],
+		['passing over the airport', { ...POZ, gs: 450, baro_rate: 0 }],
+		['slow and level away from airports', { alt_baro: 3000, gs: 160, baro_rate: 0 }],
+	])('shows planes %s', (_name, override) => {
+		expect(findNearestPlane([{ ...klm, ...override }], POZ, 50)).not.toBeNull();
 	});
 });
 
