@@ -1,0 +1,27 @@
+{
+	"name": "plane-above-me",
+	"version": "0.0.0",
+	"private": true,
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"start": "node src/server.ts",
+		"dev": "node --watch src/server.ts",
+		"test": "vitest run",
+		"typecheck": "tsc",
+		"update-airports": "node scripts/update-airports.mjs",
+		"deploy": "gcloud run deploy plane-above-me --source . --project plane-above-me --region europe-west4 --platform managed --allow-unauthenticated --max-instances 1 --concurrency 80 --memory 256Mi --timeout 30 --service-account plane-runtime@plane-above-me.iam.gserviceaccount.com",
+		"logs": "gcloud logging read 'resource.type=\"cloud_run_revision\"' --project plane-above-me --freshness=1h --limit=50 --format='value(timestamp,httpRequest.status,httpRequest.requestUrl,textPayload)'"
+	},
+	"devDependencies": {
+		"@types/node": "^24.19.5",
+		"typescript": "^7.1.2",
+		"vitest": "^4.1.12"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"dependencies": {
+		"@photostructure/tz-lookup": "^11.8.0"
+	}
+}
