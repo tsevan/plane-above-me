@@ -35,10 +35,15 @@ interface AirlineResponse {
 const KM_PER_NAUTICAL_MILE = 1.852;
 const HEADERS = { Accept: 'application/json', 'User-Agent': 'flight-display' };
 
-// Free and needs no key.
-const AIRCRAFT_API = 'https://api.adsb.lol/v2/point';
-// Cloud Run's outgoing IPs are shared with other apps, so 429 responses are expected now and then.
-const RETRY_DELAYS_MS = [1000, 2000];
+// Both are free, need no key and return the same format. The second is used when the first fails.
+const AIRCRAFT_SOURCES = [
+	// Allows 500 requests a day per IP address (see its x-ratelimit headers).
+	(p: Point, nm: number) => `https://api.adsb.lol/v2/point/${p.lat}/${p.lon}/${nm}`,
+	// Allows 1 request per second, for personal, non-commercial use.
+	(p: Point, nm: number) => `https://opendata.adsb.fi/api/v3/lat/${p.lat}/lon/${p.lon}/dist/${nm}`,
+];
+/** How long to leave a source alone after it refused a request. */
+const PAUSE_MS = 10 * 60 * 1000;
 
 const ADSB_LOL_ROUTES = 'https://vrs-standing-data.adsb.lol/routes';
 const ADSBDB = 'https://api.adsbdb.com/v0';
@@ -46,23 +51,29 @@ const ADSBDB = 'https://api.adsbdb.com/v0';
 // Callsigns ending in letters, e.g. LOT4CT, are made up for air traffic control and unrelated to the ticket number.
 const NUMERIC_CALLSIGN = /^[A-Z]{3}\d+$/;
 
-export async function fetchAircraft(point: Point, radiusKm: number): Promise<Aircraft[]> {
-	const radiusNm = Math.ceil(radiusKm / KM_PER_NAUTICAL_MILE);
-	const url = `${AIRCRAFT_API}/${point.lat}/${point.lon}/${radiusNm}`;
+export function createAircraftFetcher() {
+	const pausedUntil = AIRCRAFT_SOURCES.map(() => 0);
 
-	for (let attempt = 0; ; attempt++) {
-		try {
-			const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(5000) });
-			if (!response.ok) throw new Error(`HTTP ${response.status}`);
-			const data = (await response.json()) as { ac?: Aircraft[] };
-			if (!Array.isArray(data.ac)) throw new Error('unexpected response format');
-			return data.ac;
-		} catch (error) {
-			if (attempt >= RETRY_DELAYS_MS.length) throw error;
-			console.warn(`Aircraft request attempt ${attempt + 1} failed:`, error);
-			await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+	return async function fetchAircraft(point: Point, radiusKm: number): Promise<Aircraft[]> {
+		const radiusNm = Math.ceil(radiusKm / KM_PER_NAUTICAL_MILE);
+
+		for (const [index, buildUrl] of AIRCRAFT_SOURCES.entries()) {
+			if (Date.now() < pausedUntil[index]) continue;
+			const url = buildUrl(point, radiusNm);
+			try {
+				const response = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(5000) });
+				if (response.status === 403 || response.status === 429) pausedUntil[index] = Date.now() + PAUSE_MS;
+				if (!response.ok) throw new Error(`HTTP ${response.status}`);
+				const data = (await response.json()) as { ac?: Aircraft[] };
+				if (!Array.isArray(data.ac)) throw new Error('unexpected response format');
+				return data.ac;
+			} catch (error) {
+				console.warn(`Aircraft source ${new URL(url).hostname} failed: ${error}`);
+			}
 		}
-	}
+
+		throw new Error('No aircraft source available');
+	};
 }
 
 /** Returns null when the entry is unknown or the API is unavailable. */

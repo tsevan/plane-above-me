@@ -1,11 +1,11 @@
 import { airports } from './airports.ts';
-import { fetchAircraft, fetchFlightInfo } from './api.ts';
-import { findNearestPlane, formatDistance, type Point } from './planes.ts';
+import { createAircraftFetcher, fetchFlightInfo } from './api.ts';
+import { findNearestPlane, formatDistance, type Aircraft, type Point } from './planes.ts';
 import { localTime } from './time.ts';
 
 export interface AppResponse {
 	status: number;
-	body: { frames: Array<{ icon: number; text: string }> } | { error: string };
+	body: { frames: Array<{ icon: number; text: string }> };
 }
 
 interface CacheEntry {
@@ -15,7 +15,8 @@ interface CacheEntry {
 
 const ICON = 615;
 const RADIUS_KM = 50;
-const FRESH_MS = 2 * 60 * 1000;
+/** One location then needs at most 480 requests a day, within adsb.lol's limit of 500. */
+const FRESH_MS = 3 * 60 * 1000;
 /** How old a result may be when it is shown because refreshing failed. */
 const MAX_STALE_MS = 5 * 60 * 1000;
 
@@ -34,8 +35,7 @@ function parseCoordinates(params: URLSearchParams): Point | null {
 	return { lat: Number(lat.toFixed(3)), lon: Number(lon.toFixed(3)) };
 }
 
-async function describeNearestPlane(point: Point): Promise<string[]> {
-	const aircraft = await fetchAircraft(point, RADIUS_KM);
+async function describeNearestPlane(aircraft: Aircraft[], point: Point): Promise<string[]> {
 	const time = localTime(point, Date.now());
 	const plane = findNearestPlane(aircraft, point, RADIUS_KM);
 	if (!plane) return [`${time} No planes`];
@@ -50,6 +50,7 @@ async function describeNearestPlane(point: Point): Promise<string[]> {
 
 /** Results are cached in memory, so run a single instance to share them between all users. */
 export function createApp() {
+	const fetchAircraft = createAircraftFetcher();
 	const cache = new Map<string, CacheEntry>();
 	const pending = new Map<string, Promise<string[]>>();
 
@@ -57,7 +58,8 @@ export function createApp() {
 		const running = pending.get(key);
 		if (running) return running;
 
-		const request = describeNearestPlane(point)
+		const request = fetchAircraft(point, RADIUS_KM)
+			.then((aircraft) => describeNearestPlane(aircraft, point))
 			.then((texts) => {
 				const now = Date.now();
 				for (const [oldKey, entry] of cache) {
@@ -91,9 +93,10 @@ export function createApp() {
 		try {
 			return frames(await refresh(key, point));
 		} catch (error) {
-			console.error('Refresh failed:', error);
+			console.error(`Refresh failed: ${error}`);
 			if (cached && Date.now() - cached.fetchedAt <= MAX_STALE_MS) return frames(cached.texts);
-			return { status: 502, body: { error: 'Failed to fetch plane data' } };
+			// The watch keeps showing the previous plane when it gets an error, so answer normally.
+			return frames(['No data']);
 		}
 	};
 }

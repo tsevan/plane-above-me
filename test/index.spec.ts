@@ -74,7 +74,6 @@ describe('app', () => {
 		};
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
 		vi.spyOn(console, 'error').mockImplementation(() => {});
-		vi.stubGlobal('setTimeout', (callback: () => void) => queueMicrotask(callback)); // skip retry delays
 		vi.stubGlobal('fetch', async (url: string) => {
 			requested.push(url);
 			const match = Object.keys(routes).find((prefix) => url.includes(prefix));
@@ -88,11 +87,7 @@ describe('app', () => {
 	});
 
 	const call = (query: string) => handle(new URLSearchParams(query));
-	const texts = async (query: string) => {
-		const { body } = await call(query);
-		if (!('frames' in body)) throw new Error(body.error);
-		return body.frames.map((frame) => frame.text);
-	};
+	const texts = async (query: string) => (await call(query)).body.frames.map((frame) => frame.text);
 
 	it('shows flight, route, type, distance, direction and altitude', async () => {
 		expect(await texts('?airport=poz')).toEqual(['01:00 KL696 WAW - AMS', 'B77W', '12.1km NW 7260m']);
@@ -140,10 +135,18 @@ describe('app', () => {
 		expect((await texts('?airport=POZ'))[0]).toBe('01:00 KL696 WAW - AMS');
 	});
 
-	it('retries when the aircraft API is busy', async () => {
-		const replies = [new Response(null, { status: 429 }), Response.json({ ac: [klm] })];
-		routes['api.adsb.lol'] = () => replies.shift()!;
+	it('uses adsb.fi and leaves adsb.lol alone for ten minutes after it refuses', async () => {
+		const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+		const lolRequests = () => requested.filter((url) => url.includes('api.adsb.lol')).length;
+		routes['api.adsb.lol'] = () => new Response(null, { status: 429 });
+		routes['opendata.adsb.fi'] = () => Response.json({ ac: [klm] });
 		expect((await texts('?airport=POZ'))[0]).toBe('01:00 KL696 WAW - AMS');
+		now.mockReturnValue(599_000);
+		expect((await texts('?airport=POZ'))[0]).toBe('01:09 KL696 WAW - AMS');
+		expect(lolRequests()).toBe(1);
+		now.mockReturnValue(600_000);
+		await texts('?airport=AMS');
+		expect(lolRequests()).toBe(2);
 	});
 
 	it('uses the local time of the chosen place', async () => {
@@ -164,14 +167,14 @@ describe('app', () => {
 		expect(requested.filter((url) => url.includes('api.adsb.lol'))).toHaveLength(1);
 	});
 
-	it('refreshes after two minutes', async () => {
+	it('refreshes after three minutes', async () => {
 		const now = vi.spyOn(Date, 'now').mockReturnValue(0);
 		await texts('?airport=POZ');
 		routes['api.adsb.lol'] = () => Response.json({ ac: [] });
-		now.mockReturnValue(119_000);
+		now.mockReturnValue(179_000);
 		expect((await texts('?airport=POZ'))[0]).toBe('01:00 KL696 WAW - AMS');
-		now.mockReturnValue(120_000);
-		expect(await texts('?airport=POZ')).toEqual(['01:02 No planes']);
+		now.mockReturnValue(180_000);
+		expect(await texts('?airport=POZ')).toEqual(['01:03 No planes']);
 	});
 
 	it('shows the last result for up to five minutes when refreshing fails', async () => {
@@ -181,12 +184,14 @@ describe('app', () => {
 		now.mockReturnValue(299_000);
 		expect((await texts('?airport=POZ'))[0]).toBe('01:00 KL696 WAW - AMS');
 		now.mockReturnValue(301_000);
-		expect((await call('?airport=POZ')).status).toBe(502);
+		expect(await texts('?airport=POZ')).toEqual(['No data']);
 	});
 
-	it('returns 502 when every attempt fails', async () => {
+	it('says so when no source works, and tries again next time', async () => {
 		routes = {};
-		expect((await call('?airport=POZ')).status).toBe(502);
+		expect(await call('?airport=POZ')).toMatchObject({ status: 200, body: { frames: [{ text: 'No data' }] } });
+		routes['api.adsb.lol'] = () => Response.json({ ac: [klm] });
+		expect((await texts('?airport=POZ'))[0]).toBe('01:00 KLM696');
 	});
 
 	it('explains empty results and missing settings', async () => {

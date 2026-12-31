@@ -21,8 +21,8 @@ The service has no accounts, cookies, analytics or advertising, and does not ask
 
 ## Who else receives data
 
-- [adsb.lol](https://adsb.lol) receives the coordinates of the airport or location, rounded to about 100 metres for
-  locations set by coordinates, to return the planes nearby.
+- [adsb.lol](https://adsb.lol), or [adsb.fi](https://adsb.fi) when it is unavailable, receives the coordinates of the
+  airport or location, rounded to about 100 metres for locations set by coordinates, to return the planes nearby.
 - adsb.lol and [adsbdb](https://www.adsbdb.com) receive the callsign of the plane, to return its route.
 
 These requests come from the service, so they do not contain your IP address. Data is not sold or shared with anyone

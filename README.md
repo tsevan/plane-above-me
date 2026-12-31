@@ -16,8 +16,8 @@ The time is when the data was fetched, in the timezone of the chosen airport or 
 - `airport`: IATA code, e.g. `?airport=POZ`
 - `lat` and `lon`: used when `airport` is empty
 
-Results are cached in memory for two minutes per location. If refreshing fails, the last result is shown for up to
-five minutes. The service runs as a single instance so that all users share the cache.
+Results are cached in memory for three minutes per location. If refreshing fails, the last result is shown for up to
+five minutes, then `No data`. The service runs as a single instance so that all users share the cache.
 
 ## Commands
 
@@ -32,7 +32,7 @@ Needs Node 24 or newer; there is no build step.
 
 ## Data
 
-- Aircraft: [adsb.lol](https://adsb.lol)
+- Aircraft: [adsb.lol](https://adsb.lol) (500 requests a day), then [adsb.fi](https://adsb.fi) (personal, non-commercial use)
 - Routes: [adsb.lol](https://adsb.lol), then [adsbdb](https://www.adsbdb.com); they can be missing or outdated, so a route is hidden when the plane is nowhere near it
 - Airports: [OurAirports](https://ourairports.com/data/)
 
